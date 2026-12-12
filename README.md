@@ -1,94 +1,58 @@
 # managed-flink-sql-demo
 
-A Flink SQL enrichment job — no custom JAR, no hand-operated cluster — submitted and
-managed entirely through **CMF (Confluent Manager for Apache Flink)**, running against a
-real **Confluent Platform** backend (Kafka, Schema Registry, Control Center) deployed via
-**CFK (Confluent for Kubernetes)**. The job joins a stream of clickstream events against a
-customer table and writes the enriched result to its own Kafka topic, entirely through SQL
-and a managed console.
+**From clickstream to customer insight in six SQL statements.** A runnable example of a Flink
+SQL enrichment job on your own Kubernetes: no custom JAR, submitted and tracked through
+**Confluent Manager for Apache Flink (CMF)** against a real **Confluent Platform** backend.
 
-> 📝 Write-up: **https://ohad-israeli.github.io/projects/managed-flink-sql-demo**
+📝 Write-up: **https://ohad-israeli.github.io/projects/managed-flink-sql-demo**
 
-## What this repo demonstrates
+## What this demonstrates
 
-- **CMF**, the **Flink Kubernetes Operator**, and the enrichment SQL job running in one
-  Kubernetes namespace (`flink-sql-demo`).
-- A real **Confluent Platform** deployment — Kafka, Schema Registry, Control Center — in a
-  separate namespace (`confluent`), via CFK custom resources.
-- Both namespaces on a single **minikube** cluster (the mechanism is identical on any
-  Kubernetes distro).
-- Three UI surfaces (CMF, the native Flink job dashboard, Control Center) reachable via SSH
-  tunneling, each showing the same job/data from a different angle.
+- **Plain SQL, no JAR.** A join of a clickstream and a customer table runs as a CMF Statement.
+- **Real backend.** Kafka, Schema Registry and Control Center deployed with Confluent for
+  Kubernetes (CFK).
+- **One cluster, two namespaces.** CMF and the Flink Kubernetes Operator in `flink-sql-demo`,
+  Confluent Platform in `confluent`.
 
-## Why this matters
+```
+clicks ─┐
+        ├─► Flink SQL join (CMF Statement) ─► customer_click_activity
+customers┘            (Kubernetes: CMF + Flink Operator)     (Confluent Platform)
+```
 
-Confluent's managed-Flink pitch centers on removing operational burden: "one-click
-integration between Kafka and Flink with schemas managed automatically," a SQL-first
-developer experience (ANSI SQL, Python, Java, a browser workspace, the CLI, VS Code),
-security shared with the rest of Confluent Platform, one control plane across clusters and
-regions, and enterprise support included. This repo puts that pitch to a direct test: does
-submitting a real join, with a real backend, actually stay pure SQL — no JAR, no
-Dockerfile, no hand-rolled JobManager call? It does.
+## Quick start
 
-## The key idea: CMF Statement, not job
-
-CMF treats everything as a **Statement** resource — a one-shot `CREATE TABLE` and a
-long-running streaming join are the same resource type, just with different field values:
-
-- **Kind** — `INSERT_INTO` marks continuous operations identically to batch ones; what
-  differs is —
-- **Bounded** — `false` for the unbounded, continuously-running enrichment join; `true`
-  for the table DDL and the seed inserts.
-- **Append only** — `true` shows the sink never retracts a row.
-- **Parallelism & resources** — configured as compute-pool settings, not code changes.
-
-The SQL text itself appears directly in the console. Nothing about submitting it needed a
-JAR, a Dockerfile, or a JobManager REST call.
-
-## Try it yourself
+You need a machine that can run minikube, plus `kubectl`, `helm` and the Confluent CLI.
 
 ```bash
 git clone https://github.com/ohad-israeli/managed-flink-sql-demo
 cd managed-flink-sql-demo
-
-# bring up minikube + CFK (Confluent Platform) + CMF/Flink, open the 3 UI port-forwards
-./scripts/demo.sh start
-
-# submit the full lifecycle as named CMF Statements: create tables, seed data, run the join
+./scripts/demo.sh start                               # minikube + CFK + CMF/Flink + port-forwards
 export CONFLUENT_CMF_URL=http://localhost:8080
-./scripts/run-statements.sh <environment> <compute-pool>
-
-# tear down the port-forwards and pause minikube (state is preserved) when you're done
-./scripts/demo.sh stop
+./scripts/run-statements.sh <environment> <compute-pool>   # the six statements, in order
+./scripts/demo.sh stop                                # pause when done
 ```
 
-- `k8s/confluent-platform.yaml` — the CFK custom resources for Kafka, KRaftController,
-  Schema Registry, and Control Center.
-- `sql/01_create_clicks.sql` through `sql/06_customer_click_enrichment.sql` — the six
-  statements in order: two `CREATE TABLE`s for the sources, one for the output table, two
-  seed `INSERT INTO ... VALUES`, and the streaming enrichment join.
-- `scripts/demo.sh` — starts/stops the whole stack (minikube, both namespaces, all three
-  port-forwards) on demand.
-- `scripts/run-statements.sh` — submits all six SQL files in order as named CMF Statements.
-- **[`WALKTHROUGH.md`](WALKTHROUGH.md)** — a full narrated tour with the exact commands,
-  real captured output, and screenshot-cued steps through all three UIs.
+## The key idea
 
-## Cost
+CMF treats everything as a **Statement**. A one-shot `CREATE TABLE` and the long-running join are
+the same resource type. The running enrichment shows `Kind: INSERT_INTO`, `Bounded: false` and
+`Append only: true`. Parallelism and resources are compute-pool settings, not code.
 
-This runs entirely on an existing GCP box via minikube — there's no Confluent Cloud
-cluster, no cloud Flink compute pool, and no other new billed infrastructure involved.
-Unlike the other demos in this workspace, there's nothing here that needs tearing down to
-stop a meter running.
+## What's where
 
-## Limitations
+| Path | Purpose |
+|------|---------|
+| `k8s/confluent-platform.yaml` | CFK resources for Kafka (KRaft), Schema Registry, Control Center |
+| `sql/01…06_*.sql` | The six statements: three tables, two seeds, the enrichment join |
+| `scripts/demo.sh` | Start or stop minikube, both namespaces and the port-forwards |
+| `scripts/run-statements.sh` | Submit the six SQL files as named CMF Statements |
+| `WALKTHROUGH.md` | Narrated tour with captured output |
 
-- Single-broker Kafka, single-node CFK deployment — this proves the mechanism, not
-  production sizing or HA.
-- `minikube` on a single VM, not a real multi-node Kubernetes cluster — CFK and CMF deploy
-  the same way on a real cluster, but this hasn't been tested there.
-- The enrichment join is a plain (non-temporal) stream-stream join over two small,
-  hand-seeded tables — enough to prove the join executes correctly, not a realistic data
-  volume or join shape.
+## Troubleshooting
+
+- **UIs unreachable** — re-run `./scripts/demo.sh start` to restore the port-forwards.
+- **Not tested:** volume, HA, a multi-node cluster, or a temporal join. Kafka is single-broker.
 
 ## License
 
